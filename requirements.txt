@@ -1,2 +1,6 @@
 pytest
 requests
+jsonschema
+boto3
+moto[logs]
+pytest-html
