@@ -1,40 +1,52 @@
 
 import requests
-
+import json
+from pathlib import Path
+from jsonschema import validate
 
 # TC_01: Successful User Registration
-def test_successful_signup(base_url):
+def test_successful_signup(base_url,signup_payload):
 
-    payload = {
-        "name": "Test User",
-        "email": "testuser01@example.com",
-        "password": "Test@12345"
-    }
-
-    response = requests.post(f"{base_url}/signup", json=payload)
+    response = requests.post(
+        f"{base_url}/signup",
+        json=signup_payload,
+        timeout=10
+    )
 
     assert response.status_code == 201
-    assert response.json()["message"] == "User registered successfully"
-    assert response.json()["user"]["name"] == "Test User"
-    assert response.json()["user"]["email"] == "testuser01@example.com"
-    assert "password" not in response.json()["user"]
+
+    response_body = response.json()
+
+    assert response_body["message"] == "User registered successfully"
+
+    assert response_body["user"]["name"] == signup_payload["name"]
+
+    assert response_body["user"]["email"] == signup_payload["email"]
+
+    assert "password" not in response_body["user"]
 
 
 # TC_02: Duplicate Email
-def test_duplicate_email(base_url):
+def test_duplicate_email(base_url,signup_payload):
 
-    payload = {
-        "name": "Test User",
-        "email": "duplicate@example.com",
-        "password": "Test@12345"
-    }
+    # First registration
+    first_response = requests.post(
+        f"{base_url}/signup",
+        json=signup_payload,
+        timeout=10
+    )
 
-    first_response = requests.post(f"{base_url}/signup", json=payload)
     assert first_response.status_code == 201
 
-    second_response = requests.post(f"{base_url}/signup", json=payload)
+    # Register the SAME email again
+    second_response = requests.post(
+        f"{base_url}/signup",
+        json=signup_payload,
+        timeout=10
+    )
 
     assert second_response.status_code == 409
+
     assert second_response.json()["detail"] == "Email already registered"
 
 
@@ -176,43 +188,39 @@ def test_empty_password(base_url):
 
 
 # TC_13: Additional Field
-def test_additional_field(base_url):
+def test_additional_field(base_url,signup_payload):
 
     payload = {
-        "name": "Test User",
-        "email": "extra@example.com",
-        "password": "Test@12345",
+        **signup_payload,
         "age": 25
     }
 
-    response = requests.post(f"{base_url}/signup", json=payload)
+    response = requests.post(f"{base_url}/signup", json=payload,timeout=10)
 
     assert response.status_code == 201
-    assert response.json()["user"]["email"] == "extra@example.com"
+    assert response.json()["user"]["email"] == signup_payload["email"]
 
+    # Verify that the additional field is ignored
+    assert "age" not in response.json()["user"]
 
 # TC_14: Password Not Exposed in Response
-def test_password_not_exposed(base_url):
+def test_password_not_exposed(base_url,signup_payload):
 
-    payload = {
-        "name": "Test User",
-        "email": "security@example.com",
-        "password": "Secret@123"
-    }
-
-    response = requests.post(f"{base_url}/signup", json=payload)
+    
+    response = requests.post(f"{base_url}/signup", json=signup_payload,timeout=10)
 
     assert response.status_code == 201
+    
     assert "password" not in response.json()["user"]
 
 
 # TC_15: Special Characters in Name
-def test_special_characters_in_name(base_url):
+def test_special_characters_in_name(base_url,signup_payload):
 
     payload = {
-        "name": "Abdul@123",
-        "email": "specialname@example.com",
-        "password": "Test@12345"
+        **signup_payload,
+        "name": "Abdul@123"
+    
     }
 
     response = requests.post(f"{base_url}/signup", json=payload)
@@ -227,3 +235,28 @@ def test_wrong_http_method(base_url):
     response = requests.get(f"{base_url}/signup")
 
     assert response.status_code == 405
+def test_signup_response_schema(base_url, signup_payload):
+
+    response = requests.post(
+        f"{base_url}/signup",
+        json=signup_payload,
+        timeout=10
+    )
+
+    assert response.status_code == 201
+
+    schema_path = (
+        Path(__file__).resolve().parent.parent
+        / "schemas"
+        / "signup_schema.json"
+    )
+
+    with schema_path.open(encoding="utf-8") as file:
+        schema = json.load(file)
+
+    validate(
+        instance=response.json(),
+        schema=schema
+    )
+
+    assert response.json()["message"] == "User registered successfully"
